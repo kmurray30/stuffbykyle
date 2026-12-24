@@ -6,6 +6,8 @@
   --line: #e6e0d4;
   --accent: #ff5a36;
   --tag: #f1ece2;
+  --secret: #0f7a5f;
+  --secret-bg: #e6f5ee;
   --shadow: 0 1px 2px rgba(30, 25, 15, .06), 0 8px 24px rgba(30, 25, 15, .06);
 }
 @media (prefers-color-scheme: dark) {
@@ -17,6 +19,8 @@
     --line: #2e2b26;
     --accent: #ff7a5c;
     --tag: #2a2722;
+    --secret: #5fe0b0;
+    --secret-bg: #14281f;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
   }
 }
@@ -85,3 +89,6 @@ footer a { color: inherit; }
 .login .btn { width: 100%; margin-top: 12px; background: var(--ink); color: var(--bg); }
 .login input:focus-visible, .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .error { margin: 12px 0 0; font-weight: 500; }
+.secret { background: var(--secret-bg); border-color: var(--secret); box-shadow: 0 0 0 1px var(--secret), var(--shadow); }
+.secret .url { color: var(--secret); }
+.secret .tag { background: var(--secret); color: var(--secret-bg); }

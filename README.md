@@ -18,6 +18,7 @@ This repo is public, so the private links live in the service's Railway variable
 | `ADMIN_PASSWORD` | At least 12 characters. `/admin` stays locked without it. Changing it signs every device out. |
 | `ADMIN_LINKS` | JSON array of cards: `[{"name":"…","description":"…","url":"https://…","art":"pairs"}]`. `art` is `pairs` or `portfolio`. |
 
+Signed in, `/admin` shows these as green "secret" cards, followed by every card from `index.html`.
 Each linked site keeps its own login; `/admin` only hides the links.
 
 ## Adding a public project

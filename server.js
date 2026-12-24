@@ -27,6 +27,10 @@ for (const name of ['index.html', 'style.css', 'favicon.svg', ...readdirSync(pat
 }
 files.set('/', files.get('/index.html'));
 
+// The homepage's own cards, reused on /admin so index.html stays the only list of public projects.
+const publicCards = /<main class="grid">\n([\s\S]*?)\n\s*<\/main>/.exec(files.get('/').body.toString())?.[1];
+if (!publicCards) throw new Error('No <main class="grid"> cards found in index.html');
+
 // ---- Sessions: "<expiry>.<signature>", keyed by the password so changing it signs everyone out ----
 const key = READY ? scryptSync(PASSWORD, 'stuffbykyle-admin-v1', 32) : null;
 const sign = (s) => createHmac('sha256', key).update(s).digest('base64url');
@@ -108,14 +112,15 @@ const adminPage = () => page('Admin', `    <header class="bar">
       <form method="post" action="/admin/logout"><button class="btn">Sign out</button></form>
     </header>
     <main class="grid">
-${links.map((l) => `      <a class="card" href="${esc(l.url)}">
+${links.map((l) => `      <a class="card secret" href="${esc(l.url)}">
         ${Object.hasOwn(ART, l.art) ? ART[l.art] : art('')}
         <div class="body">
           <h2>${esc(l.name)}</h2>
           <p>${esc(l.description)}</p>
-          <div class="meta"><span class="url">Open ${esc(l.name)} →</span></div>
+          <div class="meta"><span class="url">Open ${esc(l.name)} →</span><span class="tag">secret</span></div>
         </div>
-      </a>`).join('\n') || '      <p>No links yet. Add them to ADMIN_LINKS.</p>'}
+      </a>`).join('\n')}
+${publicCards}
     </main>`);
 
 // ---- Routing ----

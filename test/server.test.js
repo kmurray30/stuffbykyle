@@ -40,7 +40,9 @@ test('links show only after signing in', async () => {
   assert.match(set, /HttpOnly; Secure; SameSite=Lax/);
   const cookie = set.split(';')[0];
   const html = await (await fetch(`${on}/admin`, { headers: { cookie } })).text();
-  assert.match(html, /https:\/\/private\.example/);
+  assert.match(html, /class="card secret" href="https:\/\/private\.example"/);
+  const cards = (s) => s.match(/<a class="card"/g).length;
+  assert.equal(cards(html), cards(await (await fetch(on)).text()), 'every public card is on /admin too');
   assert.doesNotMatch(html, /<b>|javascript:/);
   const [, sig] = cookie.split('.');
   for (const bad of [`admin_session=9999999999999.${sig}`, `${cookie}x`, 'admin_session=', 'admin_session=.']) {
