@@ -1,6 +1,8 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { mkdtempSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 
 const PW = 'correct-horse-battery';
@@ -10,7 +12,7 @@ const LINKS = JSON.stringify([
 ]);
 const procs = [];
 function boot(env) {
-  const p = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { PATH: process.env.PATH, PORT: '0', ...env } });
+  const p = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { PATH: process.env.PATH, PORT: '0', DATA_DIR: mkdtempSync(path.join(tmpdir(), 'site-')), ...env } });
   procs.push(p);
   return new Promise((resolve) => p.stdout.on('data', (d) => {
     const m = /Listening on (\d+)/.exec(d);
@@ -54,6 +56,20 @@ test('wrong passwords are throttled per address', async () => {
   for (let i = 0; i < 5; i++) assert.equal((await login(on, 'wrong', '2.2.2.2')).status, 401);
   assert.equal((await login(on, PW, '2.2.2.2')).status, 429);
   assert.equal((await login(on, PW, '3.3.3.3')).status, 303);
+});
+
+test('the spend page needs a sign-in, and saves entries', async () => {
+  const post = (cookie, route, body) => fetch(`${on}/admin/spend/${route}`, { method: 'POST', redirect: 'manual', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  for (const p of ['', '/data', '/client.js']) assert.equal((await fetch(`${on}/admin/spend${p}`, { redirect: 'manual' })).status, 303, p);
+  assert.equal((await post('', 'save', {})).status, 404);
+  assert.equal((await fetch(`${on}/spend/client.js`)).status, 404);
+  const cookie = (await login(on, PW, '4.4.4.4')).headers.get('set-cookie').split(';')[0];
+  assert.match(await (await fetch(`${on}/admin/spend`, { headers: { cookie } })).text(), /id="providers"/);
+  const res = await post(cookie, 'save', { provider: 'Acme', item: 'Pro', usd: '20', cadence: 'once', start: '2026-01-02', end: '' });
+  const { entries, charges } = await res.json();
+  assert.equal(charges[0].usd, 20);
+  assert.equal((await post(cookie, 'save', { provider: 'Acme' })).status, 400);
+  assert.equal((await (await post(cookie, 'delete', { id: entries[0].id })).json()).entries.length, 0);
 });
 
 test('stays locked without a long enough password', async () => {

@@ -21,6 +21,19 @@ This repo is public, so the private links live in the service's Railway variable
 Signed in, `/admin` shows these as green "secret" cards, followed by every card from `index.html`.
 Each linked site keeps its own login; `/admin` only hides the links.
 
+## Spend
+
+`/admin/spend` adds up what every API, subscription and server costs. `spend/providers.js` has one reader per
+provider that publishes its billing, each switched on by its key in the Railway variables (the page lists which,
+and where to get it). Everything is read again at start and every 6 hours. Other payments are typed in on the page.
+
+| Variable | What |
+|---|---|
+| `DATA_DIR` | Where `spend.db` lives. On Railway this must be the mounted volume, or the data is lost on every deploy. Default `./data`. |
+| `SPEND_SEED` | Optional starting data, added once per id: `{"entries":[{"seed":"id","provider":"…","item":"…","usd":20,"cadence":"monthly","start":"2026-01-01"}],"charges":[{"provider":"…","id":"…","item":"…","usd":5,"billed":"…","from":"…","to":"…"}],"manual":[{"name":"…","note":"…"}]}`. `manual` lists providers that can only be typed in. |
+
+Days are UTC. Metered providers count usage, so credit top-ups must not be entered as well.
+
 ## Adding a public project
 
 To add a project, copy one of the `<a class="card">` blocks in `index.html` and drop an 800×500

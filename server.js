@@ -4,6 +4,8 @@ const { createHash, createHmac, scryptSync, timingSafeEqual } = require('node:cr
 const { readFileSync, readdirSync } = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { createSpend } = require('./spend');
+const { spendPage } = require('./spend/page');
 
 const PASSWORD = process.env.ADMIN_PASSWORD || '';
 const READY = PASSWORD.length >= 12;
@@ -72,13 +74,17 @@ function loadLinks() {
 }
 const links = loadLinks();
 
+const spend = createSpend({ dir: process.env.DATA_DIR || path.join(__dirname, 'data') });
+const spendScript = readFileSync(path.join(__dirname, 'spend/client.js'));
+
 const art = (inner) => `<svg class="thumb" viewBox="0 0 800 500" aria-hidden="true"><rect width="800" height="500" fill="#10211f"/><g stroke="#fff" stroke-opacity=".08" stroke-width="2"><path d="M0 125H800M0 250H800M0 375H800M200 0V500M400 0V500M600 0V500"/></g>${inner}</svg>`;
 const ART = {
   pairs: art(`<path d="M60 270L150 235L240 250L330 170L420 110L510 150L600 205L740 225V265L600 285L510 345L420 390L330 325L240 280L150 285L60 280Z" fill="#ffd28a" fill-opacity=".14"/><g fill="none" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"><path d="M60 270L150 235L240 250L330 170L420 110L510 150L600 205L740 225" stroke="#5fe0b0"/><path d="M60 280L150 285L240 280L330 325L420 390L510 345L600 285L740 265" stroke="#ff8f70"/></g>`),
+  spend: art(`<g fill="#5fe0b0"><rect x="150" y="300" width="60" height="110" rx="8"/><rect x="240" y="240" width="60" height="170" rx="8"/><rect x="330" y="275" width="60" height="135" rx="8"/><rect x="420" y="180" width="60" height="230" rx="8"/><rect x="510" y="215" width="60" height="195" rx="8"/></g><rect x="600" y="100" width="60" height="310" rx="8" fill="#ffd28a"/>`),
   portfolio: art(`<g fill="none" stroke-width="58"><circle cx="400" cy="250" r="130" stroke="#5fe0b0" pathLength="100" stroke-dasharray="46 54"/><circle cx="400" cy="250" r="130" stroke="#ffd28a" pathLength="100" stroke-dasharray="26 74" stroke-dashoffset="-48"/><circle cx="400" cy="250" r="130" stroke="#ff8f70" pathLength="100" stroke-dasharray="22 78" stroke-dashoffset="-76"/></g>`),
 };
 
-const page = (title, main) => `<!doctype html>
+const page = (title, main, head = '') => `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -87,7 +93,7 @@ const page = (title, main) => `<!doctype html>
   <title>${title} · Stuff by Kyle</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css">${head}
 </head>
 <body>
   <div class="wrap">
@@ -112,6 +118,14 @@ const adminPage = () => page('Admin', `    <header class="bar">
       <form method="post" action="/admin/logout"><button class="btn">Sign out</button></form>
     </header>
     <main class="grid">
+      <a class="card secret" href="/admin/spend">
+        ${ART.spend}
+        <div class="body">
+          <h2>Spend</h2>
+          <p>What every API, subscription and server costs, by provider and over any stretch of time.</p>
+          <div class="meta"><span class="url">Open Spend →</span><span class="tag">secret</span></div>
+        </div>
+      </a>
 ${links.map((l) => `      <a class="card secret" href="${esc(l.url)}">
         ${Object.hasOwn(ART, l.art) ? ART[l.art] : art('')}
         <div class="body">
@@ -129,16 +143,16 @@ const ADMIN_HEADERS = {
   'Cache-Control': 'no-store',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
-async function readForm(req) {
+async function readBody(req) {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
     if (body.length > 4096) return null;
   }
-  return new URLSearchParams(body);
+  return body;
 }
 
 async function handle(req, res) {
@@ -155,8 +169,9 @@ async function handle(req, res) {
   }
   if (pathname === '/admin/login' && req.method === 'POST') {
     if (!READY) return send(503, ADMIN_HEADERS, loginPage());
-    const form = await readForm(req);
-    if (!form) return send(413, { ...ADMIN_HEADERS, Connection: 'close' }, loginPage('That was too long.'));
+    const body = await readBody(req);
+    if (body === null) return send(413, { ...ADMIN_HEADERS, Connection: 'close' }, loginPage('That was too long.'));
+    const form = new URLSearchParams(body);
     const ip = clientIp(req);
     if (throttled(ip)) return send(429, ADMIN_HEADERS, loginPage('Too many attempts. Try again in 15 minutes.'));
     if (!same(form.get('password') ?? '', PASSWORD)) {
@@ -168,6 +183,24 @@ async function handle(req, res) {
     return toAdmin({ 'Set-Cookie': setCookie(`${expires}.${sign(expires)}`, SESSION_SECONDS) });
   }
   if (pathname === '/admin/logout' && req.method === 'POST') return toAdmin({ 'Set-Cookie': setCookie('', 0) });
+  if (pathname.startsWith('/admin/spend') && signedIn(req)) {
+    const json = (status, value) => send(status, { ...ADMIN_HEADERS, 'Content-Type': 'application/json' }, JSON.stringify(value));
+    if (read && pathname === '/admin/spend') return send(200, ADMIN_HEADERS, page('Spend', spendPage, '\n  <script src="/admin/spend/client.js" defer></script>'));
+    if (read && pathname === '/admin/spend/client.js') return send(200, { ...ADMIN_HEADERS, 'Content-Type': 'text/javascript; charset=utf-8' }, spendScript);
+    if (read && pathname === '/admin/spend/data') return json(200, spend.data());
+    if (req.method === 'POST' && req.headers['content-type'] === 'application/json') {
+      const body = await readBody(req);
+      try {
+        if (pathname === '/admin/spend/save') spend.store.saveEntry(JSON.parse(body));
+        else if (pathname === '/admin/spend/delete') spend.store.deleteEntry(JSON.parse(body).id);
+        else if (pathname === '/admin/spend/sync') spend.sync();
+        else return json(404, { error: 'Not found' });
+      } catch (err) {
+        return json(400, { error: err.message });
+      }
+      return json(200, spend.data());
+    }
+  }
   if (read && pathname.startsWith('/admin/')) return toAdmin();
 
   const file = read && files.get(pathname);
@@ -188,6 +221,7 @@ const server = http.createServer((req, res) => {
   });
 });
 server.listen(process.env.PORT || 8080, () => {
+  spend.start();
   console.log(`Listening on ${server.address().port}; admin ${READY ? 'on' : 'locked (ADMIN_PASSWORD missing or under 12 characters)'}`);
 });
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
